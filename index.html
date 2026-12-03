@@ -1,0 +1,494 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoramento Bovino | Dashboard IoT</title>
+
+  <!-- Bibliotecas externas -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      color: #1e293b;
+      padding: 25px;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 15px;
+      margin-bottom: 30px;
+    }
+
+    header h1 {
+      font-size: 25px;
+      margin-bottom: 7px;
+    }
+
+    header p {
+      color: #64748b;
+      font-size: 14px;
+    }
+
+    .connection {
+      padding: 10px 15px;
+      border-radius: 20px;
+      background: #e2e8f0;
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    .online {
+      color: #15803d;
+      background: #dcfce7;
+    }
+
+    .offline {
+      color: #b91c1c;
+      background: #fee2e2;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+    }
+
+    .card h3 {
+      font-size: 14px;
+      color: #64748b;
+      margin-bottom: 15px;
+    }
+
+    .value {
+      font-size: 32px;
+      font-weight: bold;
+    }
+
+    .temperature { color: #2563eb; }
+    .humidity { color: #0891b2; }
+    .itu { color: #d97706; }
+
+    .status-area {
+      background: white;
+      border-radius: 12px;
+      padding: 22px;
+      margin-bottom: 22px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+    }
+
+    .status-area h2,
+    .chart-area h2 {
+      font-size: 18px;
+      margin-bottom: 18px;
+    }
+
+    .equipment {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .equipment:last-child {
+      border-bottom: none;
+    }
+
+    .badge {
+      padding: 7px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .on {
+      color: #15803d;
+      background: #dcfce7;
+    }
+
+    .off {
+      color: #64748b;
+      background: #e2e8f0;
+    }
+
+    .alert-on {
+      color: #b91c1c;
+      background: #fee2e2;
+    }
+
+    .chart-area {
+      background: white;
+      padding: 22px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+      margin-bottom: 22px;
+    }
+
+    .chart-container {
+      position: relative;
+      height: 300px;
+    }
+
+    footer {
+      text-align: center;
+      color: #64748b;
+      font-size: 12px;
+      padding: 15px;
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 15px;
+      }
+
+      .cards {
+        grid-template-columns: 1fr;
+      }
+
+      header h1 {
+        font-size: 21px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+
+    <header>
+      <div>
+        <h1>Monitoramento do Galpão</h1>
+        <p>Sistema de alívio do estresse térmico em bovinos de leite</p>
+      </div>
+
+      <div id="connection" class="connection offline">
+        Conectando ao MQTT...
+      </div>
+    </header>
+
+    <!-- INDICADORES -->
+    <section class="cards">
+
+      <div class="card">
+        <h3>Temperatura</h3>
+        <div id="temperature" class="value temperature">-- °C</div>
+      </div>
+
+      <div class="card">
+        <h3>Umidade</h3>
+        <div id="humidity" class="value humidity">-- %</div>
+      </div>
+
+      <div class="card">
+        <h3>Índice ITU</h3>
+        <div id="itu" class="value itu">--</div>
+      </div>
+
+      <div class="card">
+        <h3>Condição térmica</h3>
+        <div id="condition" class="value" style="font-size: 23px">
+          Aguardando dados
+        </div>
+      </div>
+
+    </section>
+
+    <!-- EQUIPAMENTOS -->
+    <section class="status-area">
+
+      <h2>Estado dos equipamentos</h2>
+
+      <div class="equipment">
+        <strong>Ventilador</strong>
+        <span id="fan" class="badge off">Aguardando</span>
+      </div>
+
+      <div class="equipment">
+        <strong>Aspersor</strong>
+        <span id="sprinkler" class="badge off">Aguardando</span>
+      </div>
+
+      <div class="equipment">
+        <strong>Alerta</strong>
+        <span id="alert" class="badge off">Aguardando</span>
+      </div>
+
+    </section>
+
+    <!-- GRAFICO -->
+    <section class="chart-area">
+
+      <h2>Histórico de temperatura e ITU</h2>
+
+      <div class="chart-container">
+        <canvas id="chart"></canvas>
+      </div>
+
+    </section>
+
+    <footer>
+      Sistema IoT de monitoramento microclimático |
+      Dados recebidos via MQTT
+      <br><br>
+      <span id="lastUpdate">Aguardando primeira leitura...</span>
+    </footer>
+
+  </div>
+
+  <script>
+
+    // =====================================
+    // CONFIGURAÇÃO MQTT
+    // =====================================
+
+    const SERVIDOR = "wss://broker.hivemq.com:8884/mqtt";
+
+    const TOPICO = "cooperativa/galpao01/telemetria";
+
+    const clientId =
+      "dashboard-bovinos-" +
+      Math.random().toString(16).substring(2, 10);
+
+    const cliente = mqtt.connect(SERVIDOR, {
+      clientId: clientId,
+      clean: true,
+      connectTimeout: 10000,
+      reconnectPeriod: 3000,
+      keepalive: 30
+    });
+
+    const connection = document.getElementById("connection");
+
+    // =====================================
+    // CONEXÃO COM O BROKER
+    // =====================================
+
+    cliente.on("connect", function () {
+
+      connection.textContent = "MQTT conectado";
+      connection.className = "connection online";
+
+      console.log("Conectado ao HiveMQ!");
+
+      cliente.subscribe(TOPICO, function (erro) {
+
+        if (erro) {
+          console.error("Erro ao assinar tópico:", erro);
+        } else {
+          console.log("Inscrito no tópico:", TOPICO);
+        }
+
+      });
+
+    });
+
+    cliente.on("reconnect", function () {
+      connection.textContent = "Reconectando...";
+      connection.className = "connection offline";
+    });
+
+    cliente.on("offline", function () {
+      connection.textContent = "MQTT offline";
+      connection.className = "connection offline";
+    });
+
+    cliente.on("error", function (erro) {
+      console.error("Erro MQTT:", erro);
+    });
+
+    // =====================================
+    // GRÁFICO
+    // =====================================
+
+    const grafico = new Chart(
+      document.getElementById("chart"),
+      {
+        type: "line",
+
+        data: {
+          labels: [],
+
+          datasets: [
+            {
+              label: "Temperatura (°C)",
+              data: [],
+              borderColor: "#2563eb",
+              backgroundColor: "rgba(37,99,235,0.1)",
+              tension: 0.3
+            },
+            {
+              label: "ITU",
+              data: [],
+              borderColor: "#d97706",
+              backgroundColor: "rgba(217,119,6,0.1)",
+              tension: 0.3
+            }
+          ]
+        },
+
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+
+          interaction: {
+            intersect: false,
+            mode: "index"
+          },
+
+          scales: {
+            y: {
+              beginAtZero: false
+            }
+          }
+        }
+      }
+    );
+
+    // =====================================
+    // ATUALIZAÇÃO DOS INDICADORES
+    // =====================================
+
+    function atualizarIndicador(id, valor, ligado, textoLigado, textoDesligado) {
+
+      const elemento = document.getElementById(id);
+
+      elemento.textContent = ligado ? textoLigado : textoDesligado;
+
+      elemento.className = ligado
+        ? "badge " + (id === "alert" ? "alert-on" : "on")
+        : "badge off";
+    }
+
+    function atualizarDashboard(dados) {
+
+      const temperatura = Number(dados.temperatura);
+      const umidade = Number(dados.umidade);
+      const itu = Number(dados.itu);
+
+      if (
+        !Number.isFinite(temperatura) ||
+        !Number.isFinite(umidade) ||
+        !Number.isFinite(itu) ||
+        typeof dados.ventilador !== "boolean" ||
+        typeof dados.aspersor !== "boolean" ||
+        typeof dados.alerta !== "boolean"
+      ) {
+        console.warn("Mensagem MQTT com dados inválidos:", dados);
+        return;
+      }
+
+      // Valores principais
+      document.getElementById("temperature").textContent =
+        temperatura.toFixed(1) + " °C";
+
+      document.getElementById("humidity").textContent =
+        umidade.toFixed(1) + " %";
+
+      document.getElementById("itu").textContent =
+        itu.toFixed(2);
+
+      // Condição térmica
+      let condicao = "Conforto";
+
+      if (itu >= 80) {
+        condicao = "Crítica";
+      } else if (itu >= 72) {
+        condicao = "Elevada";
+      } else if (itu >= 68) {
+        condicao = "Atenção";
+      }
+
+      document.getElementById("condition").textContent = condicao;
+
+      // Equipamentos
+      atualizarIndicador(
+        "fan", null, dados.ventilador, "Ligado", "Desligado"
+      );
+
+      atualizarIndicador(
+        "sprinkler", null, dados.aspersor, "Ligado", "Desligado"
+      );
+
+      atualizarIndicador(
+        "alert", null, dados.alerta, "Ativo", "Inativo"
+      );
+
+      // Horário da última atualização
+      document.getElementById("lastUpdate").textContent =
+        "Última atualização: " +
+        new Date().toLocaleTimeString("pt-BR");
+
+      // Atualização do gráfico
+      const horario = new Date().toLocaleTimeString("pt-BR");
+
+      grafico.data.labels.push(horario);
+      grafico.data.datasets[0].data.push(temperatura);
+      grafico.data.datasets[1].data.push(itu);
+
+      // Mantém somente as últimas 20 leituras
+      if (grafico.data.labels.length > 20) {
+
+        grafico.data.labels.shift();
+        grafico.data.datasets[0].data.shift();
+        grafico.data.datasets[1].data.shift();
+
+      }
+
+      grafico.update();
+
+    }
+
+    // =====================================
+    // RECEBIMENTO DAS MENSAGENS MQTT
+    // =====================================
+
+    cliente.on("message", function (topico, mensagem) {
+
+      try {
+
+        const dados = JSON.parse(mensagem.toString());
+
+        console.log("Dados recebidos:", dados);
+
+        atualizarDashboard(dados);
+
+      } catch (erro) {
+
+        console.error("Erro ao interpretar mensagem:", erro);
+
+      }
+
+    });
+
+  </script>
+
+</body>
+</html>
